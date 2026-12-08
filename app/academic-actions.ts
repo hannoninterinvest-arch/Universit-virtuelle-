@@ -36,6 +36,7 @@ export async function saveAcademicItem(kind:AcademicKind,input:unknown):Promise<
   const client=await db.connect();let classId:string|undefined,id='';
   try {
     await client.query('BEGIN');
+    if(['timetable','membership','subject','class'].includes(kind))await client.query('SELECT pg_advisory_xact_lock(92861001)');
     const raw=validated.data;
     if(!staff){if(!('subjectId' in raw)||!await canTeach(user.id,raw.subjectId))throw new AcademicError('Cette matière ne vous est pas attribuée.');if('id' in raw&&raw.id){const table=kind==='resource'?'course_resources':kind==='timetable'?'timetable_entries':'grades';const original=await client.query(`SELECT 1 FROM university.${table} WHERE id=$1 AND subject_id=$2`,[raw.id,raw.subjectId]);if(!original.rowCount)throw new AcademicError('Cet élément ne vous est pas accessible.');}}
     classId='classId' in raw?raw.classId:raw.id||undefined;
@@ -67,8 +68,9 @@ export async function saveAcademicItem(kind:AcademicKind,input:unknown):Promise<
           const conflict=await client.query(`SELECT id FROM university.timetable_entries WHERE class_id=$1 AND active AND weekday=$2 AND start_time<$4::time AND end_time>$3::time
             AND daterange(start_date,end_date,'[]') && daterange($5::date,$6::date,'[]') AND ($7::uuid IS NULL OR id<>$7::uuid) LIMIT 1`,[d.classId,d.weekday,d.startTime,d.endTime,d.startDate||null,d.endDate||null,d.id||null]);
           if(conflict.rowCount)throw new AcademicError('Ce créneau chevauche une autre séance de la classe. Modifiez le jour, les horaires ou la période.');
+          const other=await client.query(`SELECT 1 FROM university.timetable_entries t WHERE t.active AND t.weekday=$2 AND t.start_time<$4::time AND t.end_time>$3::time AND daterange(t.start_date,t.end_date,'[]') && daterange($5::date,$6::date,'[]') AND ($7::uuid IS NULL OR t.id<>$7::uuid) AND (EXISTS(SELECT 1 FROM university.teacher_assignments a JOIN university.teacher_assignments b ON a.user_id=b.user_id WHERE a.subject_id=$8 AND b.subject_id=t.subject_id AND a.active AND b.active) OR EXISTS(SELECT 1 FROM university.class_memberships a JOIN university.class_memberships b ON a.student_id=b.student_id WHERE a.class_id=$1 AND b.class_id=t.class_id AND a.active AND b.active)) LIMIT 1`,[d.classId,d.weekday,d.startTime,d.endTime,d.startDate||null,d.endDate||null,d.id||null,d.subjectId]);if(other.rowCount)throw new AcademicError('Conflit horaire : un enseignant ou un étudiant est déjà occupé dans une autre séance.');
         }
-        id=await persist(client,'timetable_entries',{class_id:d.classId,subject_id:d.subjectId,title:d.title,weekday:d.weekday,start_time:d.startTime,end_time:d.endTime,start_date:d.startDate||null,end_date:d.endDate||null,meeting_url:d.meetingUrl,active:d.active},d.id,d.version,d.classId);
+        id=await persist(client,'timetable_entries',{class_id:d.classId,subject_id:d.subjectId,title:d.title,weekday:d.weekday,start_time:d.startTime,end_time:d.endTime,start_date:d.startDate||null,end_date:d.endDate||null,meeting_url:d.meetingUrl,session_kind:d.sessionKind,active:d.active},d.id,d.version,d.classId);
       } else if(kind==='grade') {
         const d=gradeSchema.parse(input);
         if(d.id){const linked=(await client.query('SELECT submission_id FROM university.grades WHERE id=$1',[d.id])).rows[0];if(linked?.submission_id)throw new AcademicError('Modifiez cette note depuis la correction de la copie, dans l’espace enseignant.');}
@@ -80,7 +82,7 @@ export async function saveAcademicItem(kind:AcademicKind,input:unknown):Promise<
     }
     await client.query('INSERT INTO university.academic_events(actor_id,entity_type,entity_id,class_id,changes) VALUES($1,$2,$3,$4,$5::jsonb)',[user.id,kind,id,classId,JSON.stringify(validated.data)]);
     if('published' in raw&&raw.published){if(kind==='grade'&&'studentId'in raw)await notify(client,raw.studentId,'Une note est disponible','Consultez vos résultats dans votre espace étudiant.','/espace-etudiant/notes');else if(kind==='resource'&&classId)await notifyClass(client,classId,'Un cours est disponible','Un support de cours a été publié ou mis à jour.','/espace-etudiant/matieres');}
-    if(kind==='timetable'&&classId)await notifyClass(client,classId,'Emploi du temps mis à jour','Vérifiez les horaires et les liens de vos séances.','/espace-etudiant/emploi-du-temps');
+    if(kind==='timetable'&&classId){await notifyClass(client,classId,'Emploi du temps mis à jour','Vérifiez les horaires et les liens de vos séances.','/espace-etudiant/emploi-du-temps');if('subjectId' in raw){const teachers=(await client.query('SELECT user_id FROM university.teacher_assignments WHERE subject_id=$1 AND active',[raw.subjectId])).rows;for(const t of teachers)await notify(client,t.user_id,'Emploi du temps mis à jour','Vérifiez vos prochaines séances.','/enseignant/emploi-du-temps');}}
     await client.query('COMMIT');
   } catch(error) {
     await client.query('ROLLBACK');
