@@ -26,12 +26,12 @@ export async function submitAdmission(input:unknown){
  const table=d.kind==='program'?'programs':'catalogue_branches',column=d.kind==='program'?'program_id':'branch_id';
  await c.query('SELECT id FROM university.'+table+' WHERE id=$1 FOR UPDATE',[d.targetId]);
  const target=(await c.query('SELECT * FROM university.admission_targets WHERE kind=$1 AND id=$2',[d.kind,d.targetId])).rows[0];
- const a=(await c.query('SELECT * FROM university.applications WHERE user_id=$1 AND '+column+'=$2 AND '+(d.kind==='branch'?'program_id IS NULL':'branch_id IS NULL')+' FOR UPDATE',[user.id,d.targetId])).rows[0];
+ const a=(await c.query('SELECT *,supplement_until::text AS supplement_day FROM university.applications WHERE user_id=$1 AND '+column+'=$2 AND '+(d.kind==='branch'?'program_id IS NULL':'branch_id IS NULL')+' FOR UPDATE',[user.id,d.targetId])).rows[0];
  if(!target||a&&(!a.dossier_required||!['draft','needs_changes'].includes(a.status)||a.version!==d.version)||!a&&d.version!==0)throw Error('Dossier modifié ou non accessible.');
  const today=(await c.query("SELECT (now() AT TIME ZONE 'Africa/Tunis')::date::text AS day")).rows[0].day;
- const supplement=a?.status==='needs_changes'&&a.supplement_until&&String(a.supplement_until instanceof Date?a.supplement_until.toISOString().slice(0,10):a.supplement_until)>=today;
+ const supplement=a?.status==='needs_changes'&&a.supplement_day&&a.supplement_day>=today;
  if(!(target.visible&&target.open)&&!supplement)throw Error('La campagne de candidature est fermée.');
- if(a?.status==='needs_changes'&&a.supplement_until&&!supplement)throw Error('Le délai de complément est expiré.');
+ if(a?.status==='needs_changes'&&a.supplement_day&&!supplement)throw Error('Le délai de complément est expiré.');
  if(!(await c.query('SELECT 1 FROM neon_auth."user" WHERE id=$1 AND "emailVerified" AND NOT coalesce(banned,false)',[user.id])).rowCount)throw Error('Vérifiez votre adresse e-mail avant de candidater.');
  const doc=(await c.query("SELECT id,sha256 FROM university.documents WHERE id=$1 AND owner_id=$2 AND purpose='admission' AND content_type='application/pdf' AND review_status<>'rejected'",[d.dossierId,user.id])).rows[0];if(!doc)throw Error('Le dossier doit être un PDF personnel valide.');
  if(a?.status==='needs_changes'&&a.dossier_id){const old=(await c.query('SELECT sha256 FROM university.documents WHERE id=$1',[a.dossier_id])).rows[0];if(old?.sha256===doc.sha256)throw Error('Déposez un nouveau PDF complet avec les pièces demandées.');}
