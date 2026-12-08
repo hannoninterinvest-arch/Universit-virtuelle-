@@ -1,0 +1,13 @@
+import {z} from 'zod';
+import {currentUser} from '@/lib/access';
+import {db} from '@/lib/db';
+const schema=z.object({sessionId:z.uuid(),event:z.enum(['join','heartbeat','leave'])});
+export async function POST(req:Request){
+ const user=await currentUser();if(!user||!user.emailVerified)return Response.json({error:'Connexion vérifiée requise.'},{status:401});if(req.headers.get('origin')!==new URL(req.url).origin)return Response.json({error:'Origine invalide.'},{status:403});
+ const p=schema.safeParse(await req.json().catch(()=>null));if(!p.success)return Response.json({error:'Événement invalide.'},{status:400});const d=p.data,c=await db.connect();try{await c.query('BEGIN');
+ const l=(await c.query(`SELECT l.id FROM university.live_sessions l JOIN university.subjects s ON s.id=l.subject_id JOIN university.academic_classes cl ON cl.id=s.class_id JOIN university.class_memberships m ON m.class_id=cl.id AND m.student_id=$2 AND m.active WHERE l.id=$1 AND l.ended_at IS NULL AND l.expires_at>now() AND s.active AND cl.active FOR UPDATE OF l`,[d.sessionId,user.id])).rows[0];if(!l){await c.query('ROLLBACK');return Response.json({error:'Séance terminée ou inaccessible.'},{status:404});}
+ if(d.event==='join')await c.query(`INSERT INTO university.live_presence(session_id,student_id,first_join_at,last_seen_at) VALUES($1,$2,now(),now()) ON CONFLICT(session_id,student_id) DO UPDATE SET joins=live_presence.joins+CASE WHEN NOT live_presence.connected OR live_presence.last_seen_at<now()-interval '90 seconds' THEN 1 ELSE 0 END,portal_seconds=live_presence.portal_seconds+CASE WHEN live_presence.connected AND live_presence.last_seen_at>=now()-interval '90 seconds' THEN greatest(0,floor(extract(epoch FROM now()-live_presence.last_seen_at))::int) ELSE 0 END,last_seen_at=now(),connected=true`,[d.sessionId,user.id]);
+ else await c.query(`UPDATE university.live_presence SET portal_seconds=portal_seconds+CASE WHEN connected AND last_seen_at>=now()-interval '90 seconds' THEN greatest(0,floor(extract(epoch FROM now()-last_seen_at))::int) ELSE 0 END,last_seen_at=now(),connected=($3='heartbeat'),last_leave_at=CASE WHEN $3='leave' THEN now() ELSE last_leave_at END,joins=joins+CASE WHEN $3='heartbeat' AND (NOT connected OR last_seen_at<now()-interval '90 seconds') THEN 1 ELSE 0 END WHERE session_id=$1 AND student_id=$2`,[d.sessionId,user.id,d.event]);
+ const r=(await c.query('SELECT portal_seconds,joins FROM university.live_presence WHERE session_id=$1 AND student_id=$2',[d.sessionId,user.id])).rows[0];await c.query('COMMIT');return Response.json({seconds:r?.portal_seconds??0,joins:r?.joins??0});
+ }catch{await c.query('ROLLBACK');return Response.json({error:'Pointage indisponible.'},{status:500});}finally{c.release();}
+}

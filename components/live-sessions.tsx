@@ -1,0 +1,17 @@
+'use client';
+import {useEffect,useState,useTransition} from 'react';
+import {useRouter} from 'next/navigation';
+import Link from 'next/link';
+import {liveAction} from '@/app/live-actions';
+type Field={name:string;label:string;type?:string;value?:string|number;min?:number;max?:number};
+export function LiveForm({fixed,fields,label}:{fixed:Record<string,unknown>;fields:Field[];label:string}){
+ const [busy,start]=useTransition(),[message,setMessage]=useState('');const router=useRouter();
+ return <form className="campus-form" onSubmit={e=>{e.preventDefault();const fd=new FormData(e.currentTarget),data={...fixed};for(const f of fields)data[f.name]=String(fd.get(f.name)??'');start(async()=>{try{const r=await liveAction(data);setMessage(r.message);if(r.ok)router.refresh();}catch{setMessage('Enregistrement impossible.');}});}}><fieldset disabled={busy}><div className="fields-grid">{fields.map(f=><label key={f.name}>{f.label}<input name={f.name} type={f.type??'text'} defaultValue={f.value??''} min={f.min} max={f.max} required/></label>)}</div></fieldset><button className="button" disabled={busy}>{busy?'Enregistrement…':label}</button>{message&&<p role="status">{message}</p>}</form>;
+}
+export function LiveRefresh(){const router=useRouter();useEffect(()=>{const t=setInterval(()=>router.refresh(),30000);return ()=>clearInterval(t);},[router]);return null;}
+export function StudentLiveRoom({id,url,initialSeconds,externalMinutes}:{id:string;url:string;initialSeconds:number;externalMinutes:number|null}){
+ const [joined,setJoined]=useState(false),[seconds,setSeconds]=useState(initialSeconds),[message,setMessage]=useState('');const router=useRouter();
+ async function send(event:string){try{const r=await fetch('/api/live-presence',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({sessionId:id,event}),keepalive:true});const j=await r.json();if(!r.ok){setMessage(j.error);if(r.status===404){setJoined(false);router.refresh();}return false;}setSeconds(j.seconds);setMessage('');return true;}catch{setMessage('Pointage momentanément indisponible.');return false;}}
+ useEffect(()=>{if(!joined)return;const t=setInterval(()=>{void send('heartbeat');},30000);const leave=()=>{navigator.sendBeacon('/api/live-presence',new Blob([JSON.stringify({sessionId:id,event:'leave'})],{type:'application/json'}));};window.addEventListener('pagehide',leave);return()=>{clearInterval(t);window.removeEventListener('pagehide',leave);};},[joined,id]);
+ return <section className="panel"><h2>Participer à la séance</h2><p>Le pointage mesure le temps de connexion à cette page, pas votre présence réelle dans Zoom, Meet ou Teams. Gardez cette page ouverte pendant le cours. Aucune caméra ni transcription n’est collectée.</p><p><strong>{Math.floor(seconds/60)} min {seconds%60} s</strong> de connexion observée au portail</p>{externalMinutes!==null&&<p><strong>{externalMinutes} min</strong> confirmées par l’enseignant à partir du relevé externe.</p>}{!joined?<><a href={url} target="_blank" rel="noopener noreferrer" className="button" onClick={()=>{void send('join').then(ok=>setJoined(ok));}}>Rejoindre la visioconférence</a></>:<><a href={url} target="_blank" rel="noopener noreferrer" className="button secondary">Rouvrir la visioconférence</a><button className="button" onClick={()=>{void send('leave');setJoined(false);}}>Quitter le pointage</button></>}{message&&<p role="status">{message}</p>}<p><Link href="/espace-etudiant">Retour à mon espace</Link></p></section>;
+}
