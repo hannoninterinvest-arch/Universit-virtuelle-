@@ -9,6 +9,8 @@ import { deliverOutbox } from '@/lib/mail';
 export type ActionResult = { ok: boolean; message: string; errors?: Record<string,string[]>; version?: number; };
 export async function saveApplication(input: unknown, submit: boolean, version: number, consent: boolean): Promise<ActionResult> {
   const user = await requireUser();
+  if(!version)return {ok:false,message:'Choisissez une formation ou une branche dans le catalogue.'};
+  if(!(await db.query("SELECT 1 FROM university.applications WHERE user_id=$1 AND program_id IS NULL AND branch_id IS NULL AND (status<>'needs_changes' OR supplement_until IS NULL OR supplement_until>=(now() AT TIME ZONE 'Africa/Tunis')::date)",[user.id])).rowCount)return {ok:false,message:'Dossier introuvable ou délai expiré.'};
   if (typeof submit !== 'boolean' || typeof consent !== 'boolean' || !Number.isInteger(version) || version < 0) return { ok:false, message:'Demande invalide.' };
   const result = (submit ? submissionSchema : draftSchema).safeParse(input);
   if (!result.success) return { ok:false, message:'Vérifiez les champs indiqués.', errors:z.flattenError(result.error).fieldErrors };
