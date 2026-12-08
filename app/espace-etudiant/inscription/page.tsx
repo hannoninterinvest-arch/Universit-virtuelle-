@@ -10,7 +10,7 @@ import {Badge} from '@/components/ui';
 import {formSchema} from '@/lib/program-forms';
 export default async function ApplicationPage({searchParams}:{searchParams:Promise<{formation?:string;legacy?:string}>}){
  const user=await requireUser(),params=await searchParams;
- const rows=(await db.query<Application>('SELECT a.*,CASE WHEN i.id IS NULL THEN NULL WHEN coalesce((SELECT sum(amount_cents) FROM university.payments p WHERE p.invoice_id=i.id AND p.status='verified'),0)>=i.amount_cents THEN 'paid' ELSE 'due' END AS fee_state FROM university.applications a LEFT JOIN university.invoices i ON i.application_id=a.id AND NOT i.void WHERE a.user_id=$1 ORDER BY a.updated_at DESC',[user.id])).rows;
+ const rows=(await db.query<Application>(`SELECT a.*,CASE WHEN i.id IS NULL THEN NULL WHEN coalesce((SELECT sum(amount_cents) FROM university.payments p WHERE p.invoice_id=i.id AND p.status='verified'),0)>=i.amount_cents THEN 'paid' ELSE 'due' END AS fee_state FROM university.applications a LEFT JOIN university.invoices i ON i.application_id=a.id AND NOT i.void WHERE a.user_id=$1 ORDER BY a.updated_at DESC`,[user.id])).rows;
  const legacy=rows.find(a=>!a.program_id&&!a.branch_id);
  if(params.legacy==='1'&&legacy)return <ApplicationForm application={JSON.parse(JSON.stringify(legacy))} email={user.email}/>;
  const id=params.formation;
