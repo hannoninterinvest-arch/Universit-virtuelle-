@@ -29,8 +29,10 @@ export async function saveProgramApplication(input:unknown):Promise<Result>{
  try{await c.query('BEGIN');
  const p=(await c.query('SELECT p.id,p.title,p.published,p.enrollment_open,f.published_fields,f.published_version FROM university.programs p LEFT JOIN university.program_admission_forms f ON f.program_id=p.id WHERE p.id=$1 FOR UPDATE OF p',[programId])).rows[0];
  const a=(await c.query('SELECT * FROM university.applications WHERE user_id=$1 AND program_id=$2 FOR UPDATE',[user.id,programId])).rows[0];
+ if(!a||a.dossier_required){await c.query('ROLLBACK');return {ok:false,message:'Utilisez le nouveau dossier PDF depuis le catalogue.'};}
  if(!p||((!p.published||!p.enrollment_open)&&a?.status!=='needs_changes')){await c.query('ROLLBACK');return {ok:false,message:'Formation fermée ou introuvable.'};}
  if(a&&(!['draft','needs_changes'].includes(a.status)||a.version!==version)||!a&&version!==0){await c.query('ROLLBACK');return {ok:false,message:'Dossier modifié. Rechargez la page.'};}
+ if(a.status==='needs_changes'&&a.supplement_until&&!(await c.query("SELECT 1 WHERE $1::date>=(now() AT TIME ZONE 'Africa/Tunis')::date",[a.supplement_until])).rowCount){await c.query('ROLLBACK');return {ok:false,message:'Délai de complément expiré.'};}
  const fv=a?.form_version??p.published_version,schema=formSchema.safeParse(a?.form_snapshot??p.published_fields);
  if(!schema.success||!schema.data.length||fv!==formVersion){await c.query('ROLLBACK');return {ok:false,message:'Formulaire non publié ou modifié. Rechargez.'};}
  const {answers,errors}=validateAnswers(schema.data,r.data.answers,submit);
