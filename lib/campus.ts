@@ -3,11 +3,13 @@ import { isSafeLink } from './academics';
 const text=z.string().trim().max(3000),short=z.string().trim().max(180),id=z.uuid();
 export const localDate=z.string().refine(v=>!v||(z.iso.date().safeParse(v.slice(0,10)).success&&/^\d{4}-\d{2}-\d{2}T([01]\d|2[0-3]):[0-5]\d$/.test(v)&&Number.isFinite(Date.parse(v+'+01:00'))),'Date et heure invalides.');
 export const asTimestamp=(v:string)=>v?new Date(v+'+01:00').toISOString():null;
-export const programSchema=z.object({id:z.union([id,z.literal('')]),version:z.number().int().min(0),code:short.min(1),title:short.min(3),level:short,duration:short,description:text,requirements:text,tuition:z.number().min(0).max(1000000),currency:z.enum(['TND','EUR','USD']),published:z.boolean(),enrollmentOpen:z.boolean()}).strict();
+export const programSchema=z.object({id:z.union([id,z.literal('')]),version:z.number().int().min(0),code:short.min(1),title:short.min(3),level:short,duration:short,description:text,requirements:text,tuition:z.number().min(0).max(1000000),currency:z.enum(['TND','EUR','USD']),published:z.boolean(),enrollmentOpen:z.boolean(),branchId:z.union([id,z.literal('')]).default('')}).strict();
 export const assessmentSchema=z.object({subjectId:id,title:short.min(3),kind:z.enum(['assignment','quiz','exam']),instructions:text,opensAt:localDate,dueAt:localDate,timeLimit:z.number().int().min(0).max(300),maxScore:z.number().positive().max(10000),weight:z.number().positive().max(1000),published:z.boolean(),questions:z.array(z.object({prompt:short.min(3),choices:z.array(short.min(1)).length(4),correctIndex:z.number().int().min(0).max(3),points:z.number().positive().max(1000)})).max(50)}).strict().superRefine((d,c)=>{if(d.kind==='quiz'&&!d.questions.length)c.addIssue({code:'custom',path:['questions'],message:'Ajoutez au moins une question.'});if(d.dueAt&&d.opensAt&&asTimestamp(d.dueAt)!<=asTimestamp(d.opensAt)!)c.addIssue({code:'custom',path:['dueAt'],message:'La clôture doit suivre l’ouverture.'});});
 export const campusSchemas={
   settings:z.object({name:short.min(3),email:z.email(),address:text,registration:short,taxId:short,phone:short}).strict(),
   program:programSchema,
+  category:z.object({id:z.union([id,z.literal('')]),version:z.number().int().nonnegative(),code:z.string().trim().min(2).max(40).regex(/^[a-z0-9_-]+$/i),name:short.min(2).max(120),active:z.boolean()}).strict(),
+  branch:z.object({id:z.union([id,z.literal('')]),version:z.number().int().nonnegative(),categoryId:id,code:z.string().trim().min(2).max(40).regex(/^[a-z0-9_-]+$/i),name:short.min(2).max(120),description:text,active:z.boolean()}).strict(),
   teacher:z.object({subjectId:id,email:z.email().toLowerCase(),active:z.boolean()}).strict(),
   assessment:assessmentSchema,
   assessmentVisibility:z.object({assessmentId:id,published:z.boolean()}).strict(),
