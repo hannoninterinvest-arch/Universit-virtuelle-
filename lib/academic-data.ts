@@ -21,7 +21,7 @@ export async function studentResource(studentId:string,id:string) {
     WHERE c.active AND s.active AND r.published AND r.id=$2`,[studentId,id])).rows[0]??null;
 }
 export async function studentTimetable(studentId:string) {
-  return (await db.query<TimetableEntry>(`SELECT t.id,t.class_id,t.subject_id,t.title,t.weekday,t.start_time::text,t.end_time::text,t.start_date::text,t.end_date::text,t.meeting_url,t.active,t.version,s.name AS subject_name,s.teacher,c.name AS class_name
+  return (await db.query<TimetableEntry>(`SELECT t.id,t.class_id,t.subject_id,t.title,t.weekday,t.start_time::text,t.end_time::text,t.start_date::text,t.end_date::text,t.meeting_url,t.active,t.version,s.name AS subject_name,COALESCE((SELECT string_agg(u.name,', ' ORDER BY u.name) FROM university.teacher_assignments a JOIN neon_auth."user" u ON u.id=a.user_id WHERE a.subject_id=s.id AND a.active),s.teacher) AS teacher,c.name AS class_name
     FROM university.timetable_entries t JOIN university.subjects s ON s.id=t.subject_id JOIN university.academic_classes c ON c.id=t.class_id ${membershipJoin}
     WHERE c.active AND s.active AND t.active ORDER BY t.weekday,t.start_time`,[studentId])).rows;
 }

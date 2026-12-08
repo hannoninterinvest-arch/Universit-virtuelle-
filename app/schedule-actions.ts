@@ -8,6 +8,8 @@ import {planWeek,type Demand,type Window,type Occupied} from '@/lib/scheduling';
 import type {PoolClient} from 'pg';
 import {createHash} from 'node:crypto';
 import {revalidatePath} from 'next/cache';
+import {after} from 'next/server';
+import {deliverOutbox} from '@/lib/mail';
 import {notify,notifyClass} from '@/lib/notifications';
 const time=z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
 const uid=z.uuid();
@@ -54,5 +56,5 @@ export async function generateSchedule(input:unknown){
  for(const s of plan.slots)await c.query('INSERT INTO university.timetable_entries(class_id,subject_id,title,weekday,start_time,end_time,start_date,end_date,meeting_url,active,session_kind) VALUES($1,$2,$3,$4,$5,$6,$7,$7,$8,true,$9)',[s.class_id,s.subject_id,s.subject_name+' — '+s.kind,s.weekday,s.start_time,s.end_time,s.date,s.meeting_url,s.kind]);
  for(const id of new Set(plan.slots.map(s=>s.class_id)))await notifyClass(c,id,'Emploi du temps publié','De nouvelles séances sont disponibles.','/espace-etudiant/emploi-du-temps');
  for(const id of new Set(plan.slots.flatMap(s=>s.teachers)))await notify(c,id,'Emploi du temps publié','De nouvelles séances sont disponibles.','/enseignant/emploi-du-temps');
- }await c.query('COMMIT');if(d.publish)refresh();return {ok:true,message:d.publish?'Séances publiées.':'Proposition calculée. Vérifiez les créneaux avant publication.',plan};}catch{await c.query('ROLLBACK');return {ok:false,message:'Planification impossible. Vérifiez les paramètres et les volumes.'};}finally{c.release();}
+ }await c.query('COMMIT');if(d.publish){refresh();after(()=>deliverOutbox().then(()=>{}));}return {ok:true,message:d.publish?'Séances publiées.':'Proposition calculée. Vérifiez les créneaux avant publication.',plan};}catch{await c.query('ROLLBACK');return {ok:false,message:'Planification impossible. Vérifiez les paramètres et les volumes.'};}finally{c.release();}
 }

@@ -51,6 +51,7 @@ export async function saveAcademicItem(kind:AcademicKind,input:unknown):Promise<
       const d=membershipSchema.parse(input);
       const student=await client.query('SELECT id FROM neon_auth."user" WHERE lower(email)=$1',[d.email]);
       if(!student.rowCount)throw new AcademicError('Aucun compte étudiant ne correspond à cette adresse. L’étudiant doit d’abord créer son compte.');
+      if(d.active){const conflict=await client.query(`SELECT 1 FROM university.timetable_entries a JOIN university.timetable_entries b ON a.weekday=b.weekday AND a.start_time<b.end_time AND b.start_time<a.end_time AND daterange(a.start_date,a.end_date,'[]') && daterange(b.start_date,b.end_date,'[]') JOIN university.class_memberships m ON m.class_id=b.class_id AND m.student_id=$2 AND m.active WHERE a.class_id=$1 AND b.class_id<>$1 AND a.active AND b.active LIMIT 1`,[d.classId,student.rows[0].id]);if(conflict.rowCount)throw new AcademicError('Cet étudiant a déjà une séance sur un créneau de cette classe.');}
       const result=await client.query('INSERT INTO university.class_memberships(class_id,student_id,active) VALUES($1,$2,$3) ON CONFLICT(class_id,student_id) DO UPDATE SET active=excluded.active,updated_at=now() RETURNING student_id',[d.classId,student.rows[0].id,d.active]);
       id=result.rows[0].student_id;
     } else {

@@ -23,4 +23,4 @@ SELECT c.id,v.code,v.name FROM (VALUES
  ('HEALTH','PUBLIC','Santé publique'),('HEALTH','BIOTECH','Biotechnologies'),
  ('EDU','PED','Sciences de l’éducation'),('EDU','LANG','Langues étrangères'),
  ('CREATIVE','DESIGN','Design graphique & UX/UI'),('CREATIVE','MEDIA','Communication & médias')
-) v(category,code,name) JOIN university.catalogue_categories c ON c.code=v.category ON CONFLICT(category_id,code) DO NOTHING;
+) v(category,code,name) JOIN university.catalogue_categories c ON c.code=v.category WHERE NOT EXISTS (SELECT 1 FROM university.catalogue_branches b JOIN university.catalogue_categories target ON target.id=b.category_id WHERE b.code=v.code AND ((v.category='BUS' AND v.code IN ('MKT','TRADE') AND target.code='MKT') OR (v.category='ENG' AND v.code='ENERGY' AND target.code='ENERGY') OR (v.category='EDU' AND v.code='LANG' AND target.code='LANG'))) ON CONFLICT(category_id,code) DO NOTHING;
