@@ -1,0 +1,12 @@
+import Link from 'next/link';
+import {requireUser} from '@/lib/access';
+import {isTeacher} from '@/lib/campus-access';
+import {teacherTimetable} from '@/lib/schedule-data';
+import {weekDates,shiftWeek,weekdays,sessionOccursOn} from '@/lib/academics';
+import {ScheduleForm} from '@/components/schedule-tools';
+import {db} from '@/lib/db';
+export default async function TeacherSchedule({searchParams}:{searchParams:Promise<{semaine?:string}>}){
+ const user=await requireUser();if(!await isTeacher(user.id))return <section className="panel"><h2>Aucune matière active attribuée.</h2></section>;
+ const dates=weekDates((await searchParams).semaine),sessions=await teacherTimetable(user.id),windows=(await db.query('SELECT id,weekday,start_time::text,end_time::text FROM university.teacher_availability WHERE user_id=$1 ORDER BY weekday,start_time',[user.id])).rows;
+ return <><div className="page-intro"><p className="eyebrow dark">ESPACE ENSEIGNANT</p><h1>Mon emploi du temps</h1><p>Toutes vos classes et matières, heure de Tunis.</p></div><section className="panel week-toolbar"><Link className="button secondary small" href={'?semaine='+shiftWeek(dates[0],-1)}>Précédente</Link><h2>{dates[0]} — {dates[6]}</h2><Link className="button secondary small" href={'?semaine='+shiftWeek(dates[0],1)}>Suivante</Link><a className="button small" href={'/api/documents/timetable-teacher?semaine='+dates[0]}>PDF</a></section><div className="week-agenda">{dates.map((date,i)=><section className="agenda-day" key={date}><header><strong>{weekdays[i+1]}</strong><span>{date}</span></header><div>{sessions.filter(t=>sessionOccursOn(t,date,i+1)).map(t=><article className="agenda-session" key={t.id}><span className="session-time">{t.start_time.slice(0,5)}–{t.end_time.slice(0,5)}</span><h3>{t.title}</h3><p>{t.class_name} · {t.subject_name}</p><a href={t.meeting_url} target="_blank" rel="noopener noreferrer">Rejoindre la séance</a></article>)}</div></section>)}</div><section className="panel section-gap"><h2>Mes disponibilités hebdomadaires</h2><ScheduleForm kind="availability" fixed={{userId:user.id}} fields={[{name:'weekday',label:'Jour',options:weekdays.slice(1).map((label,i)=>({value:String(i+1),label}))},{name:'start',label:'Début',type:'time'},{name:'end',label:'Fin',type:'time'}]}/>{windows.map(w=><div className="admin-resource-row" key={w.id}>{weekdays[w.weekday]} · {w.start_time.slice(0,5)}–{w.end_time.slice(0,5)}<ScheduleForm kind="removeAvailability" fixed={{id:w.id}} label="Retirer"/></div>)}</section></>;
+}
